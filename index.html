@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PDF Password Remover</title>
-  <!-- Tailwind CSS CDN (সুন্দর ডিজাইনের জন্য) -->
+  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- pdf-lib Library CDN -->
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <!-- downloadjs CDN (ফাইল ডাউনলোডের জন্য) -->
+  <!-- downloadjs CDN -->
   <script src="https://unpkg.com/downloadjs@1.4.7/download.min.js"></script>
 </head>
 <body class="bg-slate-100 min-h-screen flex items-center justify-center p-4">
@@ -30,10 +30,23 @@
       <input type="file" id="pdfFileInput" accept="application/pdf" class="hidden">
     </div>
 
-    <!-- Password Input -->
+    <!-- Password Input with Toggle Button -->
     <div class="mb-5">
       <label for="pdfPassword" class="block text-sm font-medium text-slate-700 mb-1">মূল পাসওয়ার্ড (Original Password)</label>
-      <input type="password" id="pdfPassword" placeholder="PDF এর পাসওয়ার্ড দিন" class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm transition-all">
+      <div class="relative">
+        <input type="password" id="pdfPassword" placeholder="PDF এর পাসওয়ার্ড দিন" class="w-full pl-4 pr-10 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm transition-all">
+        <button type="button" id="togglePassword" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 focus:outline-none">
+          <!-- Eye Icon (Show) -->
+          <svg id="eyeIcon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+          </svg>
+          <!-- Eye Off Icon (Hide) -->
+          <svg id="eyeOffIcon" class="w-5 h-5 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858-5.908A8.982 8.982 0 0112 5c4.478 0 8.268 2.943 9.542 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21M3 3l18 18"/>
+          </svg>
+        </button>
+      </div>
     </div>
 
     <!-- Action Button -->
@@ -56,12 +69,23 @@
     const dropZone = document.getElementById('dropZone');
     const fileText = document.getElementById('fileText');
     const pdfPassword = document.getElementById('pdfPassword');
+    const togglePassword = document.getElementById('togglePassword');
+    const eyeIcon = document.getElementById('eyeIcon');
+    const eyeOffIcon = document.getElementById('eyeOffIcon');
     const removeBtn = document.getElementById('removeBtn');
     const btnText = document.getElementById('btnText');
     const spinner = document.getElementById('spinner');
     const statusMessage = document.getElementById('statusMessage');
 
     let selectedFile = null;
+
+    // Toggle Password Visibility
+    togglePassword.addEventListener('click', () => {
+      const isPassword = pdfPassword.type === 'password';
+      pdfPassword.type = isPassword ? 'text' : 'password';
+      eyeIcon.classList.toggle('hidden', isPassword);
+      eyeOffIcon.classList.toggle('hidden', !isPassword);
+    });
 
     // Trigger File Input Click
     dropZone.addEventListener('click', () => pdfFileInput.click());
@@ -111,6 +135,72 @@
         showStatus('PDF-এর মূল পাসওয়ার্ডটি টাইপ করুন।', 'error');
         return;
       }
+
+      setLoading(true);
+      hideStatus();
+
+      try {
+        const fileArrayBuffer = await selectedFile.arrayBuffer();
+
+        // 1. পাসওয়ার্ড দিয়ে এনক্রিপ্টেড PDF লোড করা
+        const loadedPdf = await PDFLib.PDFDocument.load(fileArrayBuffer, { 
+          password: password,
+          ignoreEncryption: true 
+        });
+
+        // 2. নতুন একটি পাসওয়ার্ড-বিহীন PDF ডকুমেন্ট তৈরি করা
+        const unlockedPdfDoc = await PDFLib.PDFDocument.create();
+
+        // 3. পুরনো PDF থেকে সব পেজ কপি করে নতুন PDF-এ যুক্ত করা
+        const pageIndices = loadedPdf.getPageIndices();
+        const copiedPages = await unlockedPdfDoc.copyPages(loadedPdf, pageIndices);
+        copiedPages.forEach((page) => unlockedPdfDoc.addPage(page));
+
+        // 4. নতুন আনলক হওয়া PDF সেভ করা
+        const unlockedPdfBytes = await unlockedPdfDoc.save();
+
+        // 5. ফাইল ডাউনলোড করা
+        const originalName = selectedFile.name.replace(/\.[^/.]+$/, "");
+        download(unlockedPdfBytes, `${originalName}_unlocked.pdf`, "application/pdf");
+
+        showStatus('পাসওয়ার্ড সফলভাবে রিমুভ করা হয়েছে এবং ফাইল ডাউনলোড শুরু হয়েছে!', 'success');
+      } catch (err) {
+        console.error("PDF Processing Error:", err);
+        showStatus('ভুল পাসওয়ার্ড অথবা PDF ফাইলটি প্রসেস করতে সমস্যা হচ্ছে।', 'error');
+      } finally {
+        setLoading(false);
+      }
+    });
+
+    // Helper Functions
+    function showStatus(text, type) {
+      statusMessage.textContent = text;
+      statusMessage.classList.remove('hidden', 'bg-red-100', 'text-red-700', 'bg-green-100', 'text-green-700');
+      if (type === 'error') {
+        statusMessage.classList.add('bg-red-100', 'text-red-700');
+      } else {
+        statusMessage.classList.add('bg-green-100', 'text-green-700');
+      }
+    }
+
+    function hideStatus() {
+      statusMessage.classList.add('hidden');
+    }
+
+    function setLoading(isLoading) {
+      if (isLoading) {
+        removeBtn.disabled = true;
+        btnText.textContent = 'প্রসেস করা হচ্ছে...';
+        spinner.classList.remove('hidden');
+      } else {
+        removeBtn.disabled = false;
+        btnText.textContent = 'পাসওয়ার্ড রিমুভ করুন';
+        spinner.classList.add('hidden');
+      }
+    }
+  </script>
+</body>
+</html>      }
 
       setLoading(true);
       hideStatus();
